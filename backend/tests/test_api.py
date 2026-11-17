@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import resume_parser as rp
 from tests.conftest import make_blank_pdf_bytes, make_docx_bytes, make_pdf_bytes
 
@@ -297,18 +299,46 @@ def test_jd_as_docx(client, backend_resume_text, backend_jd):
     assert "Python" in {s["name"] for s in res.json()["matched_skills"]}
 
 
-def test_jd_and_resume_both_uploaded(client, backend_resume_text, backend_jd):
+@pytest.mark.parametrize("kind", ["pdf", "docx", "txt"])
+def test_resume_file_and_jd_file_only(client, backend_resume_text, backend_jd, kind):
+    """A JD file alone is enough: no job_description field is sent at all."""
+    jd_bytes = {
+        "pdf": lambda: make_pdf_bytes(backend_jd),
+        "docx": lambda: make_docx_bytes(backend_jd.splitlines()),
+        "txt": lambda: backend_jd.encode(),
+    }[kind]()
     res = client.post(
         "/api/analyze",
         files={
             "resume_file": ("r.pdf", make_pdf_bytes(backend_resume_text), "application/pdf"),
-            "jd_file": ("j.txt", backend_jd.encode(), "text/plain"),
+            "jd_file": (f"j.{kind}", jd_bytes, "application/octet-stream"),
         },
     )
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["input_source"]["filename"] == "r.pdf"
-    assert body["job_description_source"]["filename"] == "j.txt"
+    assert body["job_description_source"]["filename"] == f"j.{kind}"
+    assert "Python" in {s["name"] for s in body["matched_skills"]}
+
+
+def test_resume_file_without_any_jd_returns_friendly_400(client, backend_resume_text):
+    res = client.post(
+        "/api/analyze",
+        files={"resume_file": ("r.pdf", make_pdf_bytes(backend_resume_text), "application/pdf")},
+    )
+    assert res.status_code == 400
+    assert res.json() == {
+        "detail": "Please upload a job description file or paste the job description text."
+    }
+
+
+def test_openapi_job_description_is_not_required(client):
+    schema = client.get("/openapi.json").json()
+    body_ref = schema["paths"]["/api/analyze"]["post"]["requestBody"]["content"][
+        "multipart/form-data"
+    ]["schema"]["$ref"]
+    body = schema["components"]["schemas"][body_ref.rsplit("/", 1)[-1]]
+    assert "job_description" not in body.get("required", [])
 
 
 def test_jd_txt_in_legacy_encoding_is_decoded(client, backend_resume_text, backend_jd):
