@@ -6,6 +6,7 @@ import {
   validateFile,
   validateForm,
   validateJobDescription,
+  validateJobFile,
   validateResumeText,
 } from '../utils/validation.js'
 
@@ -59,5 +60,41 @@ describe('text validation', () => {
     expect(validateForm({ mode: 'file', file: null, jobDescription: longJd }).resume).toMatch(/choose a PDF/)
     const ok = validateForm({ mode: 'text', resumeText: 'resume '.repeat(12), jobDescription: longJd })
     expect(ok).toEqual({ resume: null, job: null })
+  })
+})
+
+describe('job description file validation', () => {
+  it('accepts PDF, DOCX and TXT regardless of case', () => {
+    expect(validateJobFile(fakeFile('job.pdf'))).toBeNull()
+    expect(validateJobFile(fakeFile('JOB.DOCX'))).toBeNull()
+    expect(validateJobFile(fakeFile('job.Txt'))).toBeNull()
+  })
+
+  it('rejects unsupported types with a helpful message', () => {
+    expect(validateJobFile(fakeFile('job.rtf'))).toMatch(/Unsupported file type ".rtf".*PDF, DOCX or TXT/)
+    expect(validateJobFile(fakeFile('job.doc'))).toMatch(/Legacy \.doc.*job description/)
+    expect(validateJobFile(fakeFile('job'))).toMatch(/unknown/)
+  })
+
+  it('rejects empty and oversized files', () => {
+    expect(validateJobFile(fakeFile('job.txt', 0))).toMatch(/empty/)
+    expect(validateJobFile(fakeFile('job.txt', MAX_FILE_SIZE_BYTES + 1))).toMatch(/maximum size/)
+    expect(validateJobFile(fakeFile('job.txt', MAX_FILE_SIZE_BYTES))).toBeNull()
+  })
+
+  it('leaves the résumé rules unchanged', () => {
+    expect(validateFile(fakeFile('cv.txt'))).toMatch(/Please upload a PDF or DOCX file/)
+    expect(validateFile(fakeFile('cv.doc'))).toMatch(/Save your resume/)
+  })
+
+  it('validates the job description by mode', () => {
+    const resume = { mode: 'text', resumeText: 'resume '.repeat(12) }
+    expect(validateForm({ ...resume, jdMode: 'file', jdFile: null }).job).toMatch(/choose a PDF, DOCX or TXT/)
+    expect(validateForm({ ...resume, jdMode: 'file', jdFile: fakeFile('job.exe') }).job).toMatch(/Unsupported/)
+    // In upload mode the pasted text is ignored, and vice versa.
+    expect(validateForm({ ...resume, jdMode: 'file', jdFile: fakeFile('job.txt'), jobDescription: '' }).job).toBeNull()
+    expect(validateForm({ ...resume, jdMode: 'text', jdFile: fakeFile('job.exe'), jobDescription: longJd }).job).toBeNull()
+    // Forms without jdMode (older callers) keep validating pasted text.
+    expect(validateForm({ ...resume, jobDescription: 'short' }).job).toMatch(/too short/)
   })
 })

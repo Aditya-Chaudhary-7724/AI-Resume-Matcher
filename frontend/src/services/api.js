@@ -24,9 +24,10 @@ function errorMessage(body, status) {
 const OFFLINE_MESSAGE =
   'Could not reach the analysis server. Make sure the backend is running (see the README for the start command).'
 
-export async function analyzeResume({ file, resumeText, jobDescription, signal }) {
+export async function analyzeResume({ file, resumeText, jobDescription, jdFile, signal }) {
   const form = new FormData()
-  form.append('job_description', jobDescription)
+  if (jdFile) form.append('jd_file', jdFile)
+  else form.append('job_description', jobDescription)
   if (file) form.append('resume_file', file)
   else form.append('resume_text', resumeText)
 

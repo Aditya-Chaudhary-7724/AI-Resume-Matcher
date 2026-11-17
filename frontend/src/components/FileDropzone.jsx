@@ -3,7 +3,21 @@ import { FileText, RefreshCw, X } from 'lucide-react'
 import { formatBytes } from '../utils/format.js'
 import { MAX_FILE_SIZE_MB, validateFile } from '../utils/validation.js'
 
-export default function FileDropzone({ file, onChange, error, onError, describedBy }) {
+const RESUME_ACCEPT = '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+// Defaults are the résumé dropzone; the job-description dropzone overrides them.
+export default function FileDropzone({
+  file,
+  onChange,
+  error,
+  onError,
+  describedBy,
+  id = 'resume-file',
+  accept = RESUME_ACCEPT,
+  validate = validateFile,
+  prompt = 'Drop the manuscript here',
+  hint = `PDF or DOCX · up to ${MAX_FILE_SIZE_MB} MB · text-based, not scanned`,
+}) {
   const inputRef = useRef(null)
   // dragenter/dragleave also fire for child elements; a depth counter avoids flicker.
   const depth = useRef(0)
@@ -11,7 +25,7 @@ export default function FileDropzone({ file, onChange, error, onError, described
 
   const pick = (selected) => {
     if (!selected) return
-    const problem = validateFile(selected)
+    const problem = validate(selected)
     if (problem) {
       onError(problem)
       return
@@ -25,9 +39,9 @@ export default function FileDropzone({ file, onChange, error, onError, described
   const input = (
     <input
       ref={inputRef}
-      id="resume-file"
+      id={id}
       type="file"
-      accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      accept={accept}
       className="sr-only"
       aria-describedby={describedBy}
       onChange={(e) => {
@@ -91,7 +105,7 @@ export default function FileDropzone({ file, onChange, error, onError, described
       {input}
       <FileText className={`mx-auto transition-transform ${dragging ? '-translate-y-1 text-accent' : 'text-ink2'}`} size={34} strokeWidth={1.4} aria-hidden="true" />
       <p className="mt-4 font-display text-xl">
-        {dragging ? 'Drop it on the desk.' : 'Drop the manuscript here'}
+        {dragging ? 'Drop it on the desk.' : prompt}
       </p>
       <p className="mt-1 text-sm text-ink2">
         or{' '}
@@ -100,7 +114,7 @@ export default function FileDropzone({ file, onChange, error, onError, described
         </button>
       </p>
       <p className="mt-4 font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted">
-        PDF or DOCX · up to {MAX_FILE_SIZE_MB} MB · text-based, not scanned
+        {hint}
       </p>
     </div>
   )

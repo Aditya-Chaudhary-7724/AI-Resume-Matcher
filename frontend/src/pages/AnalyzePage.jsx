@@ -9,7 +9,9 @@ import {
   MIN_JD_WORDS,
   countWords,
   validateForm,
+  MAX_FILE_SIZE_MB,
   validateJobDescription,
+  validateJobFile,
   validateResumeText,
 } from '../utils/validation.js'
 
@@ -17,6 +19,11 @@ const TABS = [
   { id: 'file', label: 'Upload a file', icon: FileUp },
   { id: 'text', label: 'Paste the text', icon: ClipboardType },
 ]
+// Exhibit B defaults to pasted text, so that tab comes first.
+const JD_TABS = [TABS[1], TABS[0]]
+const JD_ACCEPT = '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain'
+// Must match JD_FILE_ERROR_PREFIX in backend/app/api/routes.py.
+const JD_FILE_ERROR_PREFIX = 'Job description file:'
 
 function Exhibit({ letter, title, note, id, children }) {
   return (
@@ -68,7 +75,7 @@ export default function AnalyzePage({ form, setForm, onResult }) {
   const jdWords = countWords(form.jobDescription)
   const resumeWords = countWords(form.resumeText)
   const resumeReady = form.mode === 'file' ? Boolean(form.file) : !validateResumeText(form.resumeText)
-  const jobReady = !validateJobDescription(form.jobDescription)
+  const jobReady = form.jdMode === 'file' ? Boolean(form.jdFile) : !validateJobDescription(form.jobDescription)
 
   const submit = async (e) => {
     e.preventDefault()
@@ -86,11 +93,18 @@ export default function AnalyzePage({ form, setForm, onResult }) {
         file: form.mode === 'file' ? form.file : null,
         resumeText: form.resumeText,
         jobDescription: form.jobDescription,
+        jdFile: form.jdMode === 'file' ? form.jdFile : null,
         signal: controllerRef.current.signal,
       })
       onResult(result)
     } catch (err) {
-      if (err.name !== 'AbortError') setServerError(err.message)
+      if (err.name === 'AbortError') return
+      if (form.jdMode === 'file' && err.message?.startsWith(JD_FILE_ERROR_PREFIX)) {
+        setErrors((er) => ({ ...er, job: err.message.slice(JD_FILE_ERROR_PREFIX.length).trim() }))
+        document.getElementById('exhibit-b')?.focus()
+      } else {
+        setServerError(err.message)
+      }
     } finally {
       setLoading(false)
     }
@@ -206,9 +220,9 @@ export default function AnalyzePage({ form, setForm, onResult }) {
               <button
                 key={s.id}
                 type="button"
-                onClick={() => setJob(s.text, { sampleJobId: s.id })}
+                onClick={() => setJob(s.text, { sampleJobId: s.id, jdMode: 'text' })}
                 className={`border-2 px-3 py-2 text-left transition-colors ${
-                  form.sampleJobId === s.id ? 'border-accent bg-accent/5' : 'border-rule/30 hover:border-rule'
+                  form.sampleJobId === s.id && form.jdMode === 'text' ? 'border-accent bg-accent/5' : 'border-rule/30 hover:border-rule'
                 }`}
               >
                 <span className="font-mono text-[9.5px] uppercase tracking-wider text-muted">Wanted</span>
@@ -216,21 +230,65 @@ export default function AnalyzePage({ form, setForm, onResult }) {
               </button>
             ))}
           </div>
-          <label htmlFor="job-description" className="kicker mb-2 mt-5">Job description text</label>
-          <textarea
-            id="job-description"
-            rows={13}
-            className="field lined flex-1 resize-y text-[14.5px]"
-            placeholder="Paste the job description, including responsibilities and requirements…"
-            value={form.jobDescription}
-            aria-invalid={Boolean(errors.job)}
-            aria-describedby="job-error job-count"
-            onChange={(e) => setJob(e.target.value, { sampleJobId: '' })}
-          />
-          <p id="job-count" className={`mt-2 font-mono text-[11px] uppercase tracking-[0.14em] ${jdWords > 0 && jdWords < MIN_JD_WORDS ? 'text-ochre' : 'text-muted'}`}>
-            {jdWords} words {jdWords < MIN_JD_WORDS && `· minimum ${MIN_JD_WORDS}`}
-          </p>
-          <FieldError id="job-error" message={errors.job} />
+
+          <div role="tablist" aria-label="Job description input method" className="mt-5 flex border-b-2 border-rule">
+            {JD_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={form.jdMode === t.id}
+                aria-controls={`panel-jd-${t.id}`}
+                onClick={() => {
+                  update({ jdMode: t.id })
+                  setErrors((er) => ({ ...er, job: null }))
+                }}
+                className={`-mb-[2px] inline-flex items-center gap-2 border-2 px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-colors ${
+                  form.jdMode === t.id ? 'border-rule border-b-card bg-card text-ink' : 'border-transparent text-muted hover:text-ink'
+                }`}
+              >
+                <t.icon size={14} aria-hidden="true" /> {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-5 flex flex-1 flex-col">
+            {form.jdMode === 'file' ? (
+              <div id="panel-jd-file" role="tabpanel" className="flex flex-1 flex-col">
+                <label htmlFor="jd-file" className="sr-only">Job description file</label>
+                <FileDropzone
+                  id="jd-file"
+                  accept={JD_ACCEPT}
+                  validate={validateJobFile}
+                  prompt="Drop the job post here"
+                  hint={`PDF, DOCX or TXT · up to ${MAX_FILE_SIZE_MB} MB · text-based, not scanned`}
+                  file={form.jdFile}
+                  onChange={(jdFile) => update({ jdFile })}
+                  error={errors.job}
+                  onError={(msg) => setErrors((er) => ({ ...er, job: msg }))}
+                  describedBy="job-error"
+                />
+              </div>
+            ) : (
+              <div id="panel-jd-text" role="tabpanel" className="flex flex-1 flex-col">
+                <label htmlFor="job-description" className="kicker mb-2">Job description text</label>
+                <textarea
+                  id="job-description"
+                  rows={13}
+                  className="field lined flex-1 resize-y text-[14.5px]"
+                  placeholder="Paste the job description, including responsibilities and requirements…"
+                  value={form.jobDescription}
+                  aria-invalid={Boolean(errors.job)}
+                  aria-describedby="job-error job-count"
+                  onChange={(e) => setJob(e.target.value, { sampleJobId: '' })}
+                />
+                <p id="job-count" className={`mt-2 font-mono text-[11px] uppercase tracking-[0.14em] ${jdWords > 0 && jdWords < MIN_JD_WORDS ? 'text-ochre' : 'text-muted'}`}>
+                  {jdWords} words {jdWords < MIN_JD_WORDS && `· minimum ${MIN_JD_WORDS}`}
+                </p>
+              </div>
+            )}
+            <FieldError id="job-error" message={errors.job} />
+          </div>
         </Exhibit>
       </div>
 
@@ -247,14 +305,27 @@ export default function AnalyzePage({ form, setForm, onResult }) {
               label="Résumé"
               detail={form.mode === 'file' ? (form.file ? form.file.name : 'no file yet') : `${resumeWords} words`}
             />
-            <ReadyItem ok={jobReady} label="Job description" detail={`${jdWords} words`} />
+            <ReadyItem
+              ok={jobReady}
+              label="Job description"
+              detail={form.jdMode === 'file' ? (form.jdFile ? form.jdFile.name : 'no file yet') : `${jdWords} words`}
+            />
           </div>
           <div className="flex gap-3">
             <button
               type="button"
               className="btn-paper"
               onClick={() => {
-                setForm({ mode: form.mode, file: null, resumeText: '', jobDescription: '', sampleJobId: '', sampleResumeId: '' })
+                setForm({
+                  mode: form.mode,
+                  file: null,
+                  resumeText: '',
+                  jdMode: 'text',
+                  jdFile: null,
+                  jobDescription: '',
+                  sampleJobId: '',
+                  sampleResumeId: '',
+                })
                 setErrors({ resume: null, job: null })
                 setServerError(null)
               }}

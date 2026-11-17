@@ -9,7 +9,16 @@ import ResultsPage from './pages/ResultsPage.jsx'
 import MethodologyPage from './pages/MethodologyPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
-const EMPTY_FORM = { mode: 'file', file: null, resumeText: '', jobDescription: '', sampleJobId: '', sampleResumeId: '' }
+const EMPTY_FORM = {
+  mode: 'file',
+  file: null,
+  resumeText: '',
+  jdMode: 'text',
+  jdFile: null,
+  jobDescription: '',
+  sampleJobId: '',
+  sampleResumeId: '',
+}
 
 export default function App() {
   // Inputs, results and revisions are kept in memory only (never localStorage),
@@ -54,7 +63,13 @@ export default function App() {
                     form={form}
                     setForm={setForm}
                     onResult={(result) => {
-                      addRun(result, { ...form }, 'Original')
+                      // An uploaded job description is kept as its extracted text, so
+                      // revisions and comparisons on the results page can re-use it.
+                      const input =
+                        form.jdMode === 'file'
+                          ? { ...form, jobDescription: result.documents?.job?.text ?? '' }
+                          : { ...form }
+                      addRun(result, input, 'Original')
                       navigate('/results')
                     }}
                   />
