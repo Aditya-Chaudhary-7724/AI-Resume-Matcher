@@ -121,3 +121,45 @@ def test_no_temp_dirs_leak_across_many_parses():
 
 def test_pdf_backend_uses_pymupdf_module_name():
     assert rp._import_pymupdf().__name__ == "pymupdf"
+
+
+# --- Job description documents -----------------------------------------------
+
+JD = "We are hiring a Python developer with FastAPI, PostgreSQL and Docker experience."
+
+
+def test_jd_accepts_txt_pdf_and_docx():
+    assert "FastAPI" in rp.extract_job_description_text("job.txt", JD.encode())
+    assert "FastAPI" in rp.extract_job_description_text("job.pdf", make_pdf_bytes(JD))
+    assert "FastAPI" in rp.extract_job_description_text("JOB.DOCX", make_docx_bytes([JD]))
+
+
+def test_txt_strips_utf8_bom_and_falls_back_to_latin1():
+    assert rp.extract_job_description_text("j.txt", b"\xef\xbb\xbf" + JD.encode()) == JD
+    assert "caf\u00e9" in rp.extract_job_description_text("j.txt", "caf\u00e9 job".encode("cp1252"))
+
+
+def test_resume_still_rejects_txt():
+    with pytest.raises(rp.UnsupportedFileError, match="PDF or DOCX file or paste your resume text"):
+        rp.extract_text_from_file("resume.txt", b"plain text resume")
+
+
+@pytest.mark.parametrize("filename", ["job.doc", "job.rtf", "job", "job.txt.exe"])
+def test_jd_unsupported_extensions_rejected(filename):
+    with pytest.raises(rp.UnsupportedFileError, match="PDF, DOCX or TXT"):
+        rp.extract_job_description_text(filename, b"anything")
+
+
+def test_jd_empty_and_binary_txt_rejected():
+    with pytest.raises(rp.EmptyDocumentError):
+        rp.extract_job_description_text("job.txt", b"")
+    with pytest.raises(rp.EmptyDocumentError):
+        rp.extract_job_description_text("job.txt", b"   \n ")
+    with pytest.raises(rp.CorruptedDocumentError, match="plain-text"):
+        rp.extract_job_description_text("job.txt", b"\x00\x01\x02")
+
+
+def test_jd_txt_temp_dir_cleaned_up():
+    before = _leftover_dirs()
+    rp.extract_job_description_text("job.txt", JD.encode())
+    assert _leftover_dirs() == before

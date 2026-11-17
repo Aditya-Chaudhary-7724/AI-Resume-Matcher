@@ -42,8 +42,8 @@ class Settings:
     min_job_description_chars: int = 50
     min_job_description_words: int = 10
     max_text_chars: int = 100_000
-    # Multipart overhead allowed on top of the file limit before /api/analyze
-    # rejects a request body outright (413).
+    # Multipart overhead allowed on top of the two file limits (resume and job
+    # description) before /api/analyze rejects a request body outright (413).
     request_overhead_bytes: int = 1024 * 1024
 
     # Anti-gaming: a resume with fewer descriptive segments (sentences/bullets
@@ -52,6 +52,9 @@ class Settings:
     min_descriptive_segments: int = 2
 
     allowed_extensions: tuple = (".pdf", ".docx")
+    # Job descriptions are often saved from a browser or email, so plain text
+    # is accepted as well.
+    jd_allowed_extensions: tuple = (".pdf", ".docx", ".txt")
 
     # Comma-separated list of origins allowed by CORS (the Vite dev server by default).
     cors_origins: tuple = field(

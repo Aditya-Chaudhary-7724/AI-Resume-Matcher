@@ -1,9 +1,13 @@
-"""Resume text extraction from PDF and DOCX files.
+"""Text extraction from uploaded documents: resumes (PDF, DOCX) and job
+descriptions (PDF, DOCX, TXT). Both go through the same validation, temporary
+directory handling and extractors; only the allowed extensions differ.
 
 Security notes
 --------------
 * Files are validated by extension, size and *magic bytes* (file signature),
-  so a renamed executable is rejected even with a ".pdf" extension.
+  so a renamed executable is rejected even with a ".pdf" extension. Plain
+  text has no signature, so a ``.txt`` file containing NUL bytes (a binary
+  file) is rejected instead.
 * Document contents are only read as text; nothing inside them is executed
   (no macros, no embedded scripts, no external links are followed).
 * Uploads are written to a private temporary directory (mode 0700) under a
@@ -54,14 +58,29 @@ def get_extension(filename: str) -> str:
     return Path(filename or "").suffix.lower()
 
 
-def validate_upload(filename: str, content: bytes) -> str:
-    """Validate an upload and return its normalized extension."""
+def _join_types(extensions) -> str:
+    """('.pdf', '.docx', '.txt') -> 'PDF, DOCX or TXT'."""
+    names = [e.lstrip(".").upper() for e in extensions]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+def validate_upload(
+    filename: str,
+    content: bytes,
+    allowed_extensions: tuple | None = None,
+    label: str = "resume",
+) -> str:
+    """Validate an upload and return its normalized extension.
+
+    ``allowed_extensions`` defaults to the resume types; ``label`` names the
+    document in user-facing messages ("resume", "job description").
+    """
+    allowed_extensions = allowed_extensions or settings.allowed_extensions
     ext = get_extension(filename)
-    if ext not in settings.allowed_extensions:
-        allowed = " or ".join(e.lstrip(".").upper() for e in settings.allowed_extensions)
+    if ext not in allowed_extensions:
         raise UnsupportedFileError(
-            f"Unsupported file type '{ext or 'unknown'}'. Please upload a {allowed} file "
-            "or paste your resume text."
+            f"Unsupported file type '{ext or 'unknown'}'. Please upload a "
+            f"{_join_types(allowed_extensions)} file or paste your {label} text."
         )
     if len(content) == 0:
         raise EmptyDocumentError("The uploaded file is empty.")
@@ -75,7 +94,12 @@ def validate_upload(filename: str, content: bytes) -> str:
     if ext == ".docx" and not content.startswith(ZIP_SIGNATURE):
         raise CorruptedDocumentError(
             "This file does not look like a valid DOCX document. Note that old "
-            "Word .doc files are not supported; save the resume as .docx or PDF."
+            f"Word .doc files are not supported; save the {label} as .docx or PDF."
+        )
+    if ext == ".txt" and b"\x00" in content:
+        raise CorruptedDocumentError(
+            "This file does not look like a plain-text document. Please save it as "
+            "UTF-8 text, or upload a PDF or DOCX."
         )
     return ext
 
@@ -151,20 +175,52 @@ def _extract_docx(path: Path) -> str:
     return text
 
 
-def extract_text_from_file(filename: str, content: bytes) -> str:
-    """Validate and extract text from an uploaded resume file.
+def _extract_txt(path: Path) -> str:
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")  # also strips a UTF-8 byte-order mark
+    except UnicodeDecodeError:
+        # Legacy encodings (e.g. Windows-1252 exports): latin-1 maps every byte,
+        # so decoding never fails; at worst a few punctuation marks look odd.
+        text = data.decode("latin-1")
+    text = text.strip()
+    if not text:
+        raise EmptyDocumentError("No text was found in this text file.")
+    return text
+
+
+_EXTRACTORS = {".pdf": _extract_pdf, ".docx": _extract_docx, ".txt": _extract_txt}
+
+
+def extract_document_text(
+    filename: str,
+    content: bytes,
+    allowed_extensions: tuple | None = None,
+    label: str = "resume",
+) -> str:
+    """Validate and extract text from an uploaded document.
 
     The bytes are written to a private temporary directory that is always
     deleted afterwards.
     """
-    ext = validate_upload(filename, content)
+    ext = validate_upload(filename, content, allowed_extensions, label)
     tmp_dir = tempfile.mkdtemp(prefix=TEMP_DIR_PREFIX)
     try:
         os.chmod(tmp_dir, 0o700)
         tmp_path = Path(tmp_dir) / f"upload{ext}"  # never trust the client's filename
         tmp_path.write_bytes(content)
-        if ext == ".pdf":
-            return _extract_pdf(tmp_path)
-        return _extract_docx(tmp_path)
+        return _EXTRACTORS[ext](tmp_path)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def extract_text_from_file(filename: str, content: bytes) -> str:
+    """Validate and extract text from an uploaded resume file (PDF or DOCX)."""
+    return extract_document_text(filename, content, settings.allowed_extensions, "resume")
+
+
+def extract_job_description_text(filename: str, content: bytes) -> str:
+    """Validate and extract text from an uploaded job description (PDF, DOCX or TXT)."""
+    return extract_document_text(
+        filename, content, settings.jd_allowed_extensions, "job description"
+    )
