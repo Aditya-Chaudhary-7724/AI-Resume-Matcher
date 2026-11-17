@@ -10,7 +10,12 @@ from app.config import settings
 from app.schemas.analysis import AnalysisResponse, ConfigResponse, ErrorResponse, HealthResponse
 from app.services import matching_engine as me
 from app.services.analyzer import InputValidationError, analyze
-from app.services.resume_parser import FileTooLargeError, ResumeParseError, extract_text_from_file
+from app.services.resume_parser import (
+    FileTooLargeError,
+    ResumeParseError,
+    extract_job_description_text,
+    extract_text_from_file,
+)
 from app.services.skill_extractor import get_taxonomy
 
 # Only metadata is logged (sizes, types, status) - never resume or job text.
@@ -18,8 +23,15 @@ logger = logging.getLogger("resume_matcher")
 
 router = APIRouter(prefix="/api")
 
+# Errors from the job description upload start with this, so they are not
+# mistaken for errors about the resume file.
+JD_FILE_ERROR_PREFIX = "Job description file:"
+
 _ERRORS = {
-    400: {"model": ErrorResponse, "description": "Missing or conflicting resume input"},
+    400: {
+        "model": ErrorResponse,
+        "description": "Missing or conflicting resume or job description input",
+    },
     413: {"model": ErrorResponse, "description": "File or request body too large"},
     415: {"model": ErrorResponse, "description": "Unsupported file type"},
     422: {"model": ErrorResponse, "description": "Unreadable document or invalid text"},
@@ -70,19 +82,38 @@ async def _read_limited(upload: UploadFile) -> bytes:
     summary="Compare a resume with a job description",
 )
 async def analyze_resume(
-    job_description: str = Form(..., description="Full job description text"),
+    job_description: str | None = Form(
+        None, description="Job description as plain text (alternative to `jd_file`)"
+    ),
+    jd_file: UploadFile | None = File(
+        None, description="Job description as PDF, DOCX or TXT (max 5 MB)"
+    ),
     resume_file: UploadFile | None = File(None, description="Resume as PDF or DOCX (max 5 MB)"),
     resume_text: str | None = Form(None, description="Resume as plain text (alternative to a file)"),
 ):
-    """Send **either** `resume_file` **or** `resume_text`, plus `job_description`,
-    as `multipart/form-data`. Files are processed in a temporary directory and
-    deleted immediately; nothing is stored."""
+    """Send **either** `resume_file` **or** `resume_text`, plus **either**
+    `job_description` **or** `jd_file`, as `multipart/form-data`. Files are
+    processed in a temporary directory and deleted immediately; nothing is
+    stored. Text extracted from `jd_file` is validated and analysed exactly
+    like pasted `job_description` text."""
     has_file = resume_file is not None and bool(resume_file.filename)
     has_text = bool(resume_text and resume_text.strip())
     if has_file and has_text:
         raise HTTPException(400, "Provide either a resume file or pasted resume text, not both.")
     if not has_file and not has_text:
         raise HTTPException(400, "Please upload a resume file or paste your resume text.")
+
+    has_jd_file = jd_file is not None and bool(jd_file.filename)
+    has_jd_text = bool(job_description and job_description.strip())
+    if has_jd_file and has_jd_text:
+        raise HTTPException(
+            400,
+            "Provide either a job description file or pasted job description text, not both.",
+        )
+    if not has_jd_file and not has_jd_text:
+        raise HTTPException(
+            400, "Please upload a job description file or paste the job description text."
+        )
 
     try:
         if has_file:
@@ -92,7 +123,29 @@ async def analyze_resume(
         else:
             text = resume_text
             source = {"type": "text"}
-        result = await run_in_threadpool(analyze, text, job_description, source)
+
+        if has_jd_file:
+            try:
+                jd_content = await _read_limited(jd_file)
+                jd_text = await run_in_threadpool(
+                    extract_job_description_text, jd_file.filename, jd_content
+                )
+            except ResumeParseError as exc:
+                logger.info(
+                    "job description rejected: %s (%s)", type(exc).__name__, exc.status_code
+                )
+                # The prefix tells clients (and users) which of the two files failed.
+                raise HTTPException(exc.status_code, f"{JD_FILE_ERROR_PREFIX} {exc}") from None
+            jd_source = {
+                "type": "file",
+                "filename": jd_file.filename,
+                "size_bytes": len(jd_content),
+            }
+        else:
+            jd_text = job_description
+            jd_source = {"type": "text"}
+
+        result = await run_in_threadpool(analyze, text, jd_text, source, jd_source)
     except ResumeParseError as exc:
         logger.info("resume rejected: %s (%s)", type(exc).__name__, exc.status_code)
         raise HTTPException(exc.status_code, str(exc)) from None
@@ -102,8 +155,13 @@ async def analyze_resume(
     finally:
         if resume_file is not None:
             await resume_file.close()
+        if jd_file is not None:
+            await jd_file.close()
 
     logger.info(
-        "analysis complete: source=%s score=%.1f", source["type"], result["overall_match_score"]
+        "analysis complete: source=%s job_source=%s score=%.1f",
+        source["type"],
+        jd_source["type"],
+        result["overall_match_score"],
     )
     return result

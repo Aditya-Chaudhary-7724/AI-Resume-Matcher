@@ -94,9 +94,10 @@ def test_both_file_and_text_returns_400(client, backend_resume_text, backend_jd)
     assert res.status_code == 400
 
 
-def test_missing_job_description_returns_422(client, backend_resume_text):
+def test_missing_job_description_returns_400(client, backend_resume_text):
     res = client.post("/api/analyze", data={"resume_text": backend_resume_text})
-    assert res.status_code == 422
+    assert res.status_code == 400
+    assert "job description" in res.json()["detail"]
 
 
 def test_short_job_description_returns_422(client, backend_resume_text):
@@ -195,7 +196,8 @@ def test_config_endpoint(client):
 
 
 def _request_limit():
-    return rp.settings.max_file_size_bytes + rp.settings.request_overhead_bytes
+    # Two uploads (resume and job description) plus form overhead.
+    return 2 * rp.settings.max_file_size_bytes + rp.settings.request_overhead_bytes
 
 
 def test_oversized_request_body_returns_413(client, backend_jd):
@@ -236,3 +238,155 @@ def test_uploads_are_spooled_in_memory_up_to_the_limit():
     import app.main  # noqa: F401  (applies the setting)
 
     assert MultiPartParser.spool_max_size == rp.settings.max_file_size_bytes
+
+
+# --- Job description uploads -------------------------------------------------
+
+
+def _post_jd_file(client, resume_text, filename, content, mime="application/octet-stream"):
+    return client.post(
+        "/api/analyze",
+        data={"resume_text": resume_text},
+        files={"jd_file": (filename, content, mime)},
+    )
+
+
+def test_jd_text_still_works_and_reports_text_source(client, backend_resume_text, backend_jd):
+    res = client.post(
+        "/api/analyze", data={"resume_text": backend_resume_text, "job_description": backend_jd}
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["job_description_source"] == {"type": "text"}
+
+
+def test_jd_as_txt_matches_pasted_text(client, backend_resume_text, backend_jd):
+    from_file = _post_jd_file(
+        client, backend_resume_text, "job.txt", backend_jd.encode("utf-8"), "text/plain"
+    )
+    assert from_file.status_code == 200, from_file.text
+    body = from_file.json()
+    assert body["job_description_source"] == {
+        "type": "file",
+        "filename": "job.txt",
+        "size_bytes": len(backend_jd.encode("utf-8")),
+    }
+    from_text = client.post(
+        "/api/analyze", data={"resume_text": backend_resume_text, "job_description": backend_jd}
+    ).json()
+    # Same text, same pipeline: identical scores and skills.
+    assert body["overall_match_score"] == from_text["overall_match_score"]
+    assert {s["name"] for s in body["missing_skills"]} == {
+        s["name"] for s in from_text["missing_skills"]
+    }
+
+
+def test_jd_as_pdf(client, backend_resume_text, backend_jd):
+    res = _post_jd_file(
+        client, backend_resume_text, "job.pdf", make_pdf_bytes(backend_jd), "application/pdf"
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["job_description_source"]["filename"] == "job.pdf"
+    assert "Python" in {s["name"] for s in body["matched_skills"]}
+
+
+def test_jd_as_docx(client, backend_resume_text, backend_jd):
+    docx_bytes = make_docx_bytes(backend_jd.splitlines())
+    res = _post_jd_file(client, backend_resume_text, "job.docx", docx_bytes)
+    assert res.status_code == 200, res.text
+    assert "Python" in {s["name"] for s in res.json()["matched_skills"]}
+
+
+def test_jd_and_resume_both_uploaded(client, backend_resume_text, backend_jd):
+    res = client.post(
+        "/api/analyze",
+        files={
+            "resume_file": ("r.pdf", make_pdf_bytes(backend_resume_text), "application/pdf"),
+            "jd_file": ("j.txt", backend_jd.encode(), "text/plain"),
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["input_source"]["filename"] == "r.pdf"
+    assert body["job_description_source"]["filename"] == "j.txt"
+
+
+def test_jd_txt_in_legacy_encoding_is_decoded(client, backend_resume_text, backend_jd):
+    content = ("Caf\u00e9 r\u00e9sum\u00e9 platform. " + backend_jd).encode("cp1252")
+    res = _post_jd_file(client, backend_resume_text, "job.txt", content, "text/plain")
+    assert res.status_code == 200, res.text
+
+
+def test_jd_both_text_and_file_returns_400(client, backend_resume_text, backend_jd):
+    res = client.post(
+        "/api/analyze",
+        data={"resume_text": backend_resume_text, "job_description": backend_jd},
+        files={"jd_file": ("job.txt", backend_jd.encode(), "text/plain")},
+    )
+    assert res.status_code == 400
+    assert "not both" in res.json()["detail"]
+
+
+def test_jd_neither_text_nor_file_returns_400(client, backend_resume_text):
+    res = client.post(
+        "/api/analyze", data={"resume_text": backend_resume_text, "job_description": "  "}
+    )
+    assert res.status_code == 400
+    assert "upload a job description file" in res.json()["detail"]
+
+
+def test_jd_unsupported_extension_returns_415(client, backend_resume_text):
+    res = _post_jd_file(client, backend_resume_text, "job.rtf", b"{\\rtf1 job}")
+    assert res.status_code == 415
+    detail = res.json()["detail"]
+    assert detail.startswith("Job description file:")
+    assert "PDF, DOCX or TXT" in detail
+
+
+def test_jd_oversized_file_returns_413(client, backend_resume_text):
+    big = b"a " * (rp.settings.max_file_size_bytes // 2 + 10)
+    res = _post_jd_file(client, backend_resume_text, "job.txt", big, "text/plain")
+    assert res.status_code == 413
+    assert res.json()["detail"].startswith("Job description file:")
+
+
+def test_jd_empty_file_returns_422(client, backend_resume_text):
+    res = _post_jd_file(client, backend_resume_text, "job.txt", b"", "text/plain")
+    assert res.status_code == 422
+    assert "empty" in res.json()["detail"]
+
+
+def test_jd_whitespace_only_txt_returns_422(client, backend_resume_text):
+    res = _post_jd_file(client, backend_resume_text, "job.txt", b" \n\t \n", "text/plain")
+    assert res.status_code == 422
+    assert "No text was found" in res.json()["detail"]
+
+
+def test_jd_scanned_pdf_returns_422(client, backend_resume_text):
+    res = _post_jd_file(
+        client, backend_resume_text, "scan.pdf", make_blank_pdf_bytes(), "application/pdf"
+    )
+    assert res.status_code == 422
+    assert "OCR" in res.json()["detail"]
+
+
+def test_jd_binary_txt_rejected(client, backend_resume_text):
+    res = _post_jd_file(client, backend_resume_text, "job.txt", b"MZ\x90\x00\x03 binary")
+    assert res.status_code == 422
+    assert "plain-text" in res.json()["detail"]
+
+
+def test_jd_file_too_short_uses_text_validation(client, backend_resume_text):
+    res = _post_jd_file(client, backend_resume_text, "job.txt", b"Python developer", "text/plain")
+    assert res.status_code == 422
+    assert "too short" in res.json()["detail"]
+
+
+def test_openapi_documents_jd_file(client):
+    schema = client.get("/openapi.json").json()
+    body_ref = schema["paths"]["/api/analyze"]["post"]["requestBody"]["content"][
+        "multipart/form-data"
+    ]["schema"]["$ref"]
+    props = schema["components"]["schemas"][body_ref.rsplit("/", 1)[-1]]["properties"]
+    assert {"jd_file", "job_description", "resume_file", "resume_text"} <= props.keys()
+    assert "TXT" in props["jd_file"]["description"]

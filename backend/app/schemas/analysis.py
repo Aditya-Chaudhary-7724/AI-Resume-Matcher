@@ -149,6 +149,13 @@ class AnalysisResponse(BaseModel):
     scoring_method: dict
     warnings: list[str]
     input_source: dict
+    job_description_source: dict = Field(
+        default_factory=lambda: {"type": "text"},
+        description=(
+            "Where the job description came from: {'type': 'text'} or "
+            "{'type': 'file', 'filename': ..., 'size_bytes': ...}"
+        ),
+    )
 
 
 class HealthResponse(BaseModel):

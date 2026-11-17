@@ -33,9 +33,11 @@ app = FastAPI(
     ),
 )
 
+# Room for two uploads (resume and job description) plus form overhead; each
+# file is still limited to max_file_size_bytes by the route.
 app.add_middleware(
     RequestSizeLimitMiddleware,
-    max_body_bytes=settings.max_file_size_bytes + settings.request_overhead_bytes,
+    max_body_bytes=2 * settings.max_file_size_bytes + settings.request_overhead_bytes,
     paths=("/api/analyze",),
 )
 # Added last so it is outermost and 413 responses also carry CORS headers.

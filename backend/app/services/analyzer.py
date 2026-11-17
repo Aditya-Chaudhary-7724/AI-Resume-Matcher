@@ -97,7 +97,12 @@ def scoring_method(coverage_available: bool) -> dict:
     }
 
 
-def analyze(resume_text: str, job_description: str, source: dict | None = None) -> dict:
+def analyze(
+    resume_text: str,
+    job_description: str,
+    source: dict | None = None,
+    job_source: dict | None = None,
+) -> dict:
     resume_clean = _validate_text(
         resume_text, "resume", settings.min_resume_chars, settings.min_resume_words
     )
@@ -278,4 +283,5 @@ def analyze(resume_text: str, job_description: str, source: dict | None = None) 
         "scoring_method": scoring_method(coverage is not None),
         "warnings": warnings,
         "input_source": source or {"type": "text"},
+        "job_description_source": job_source or {"type": "text"},
     }
