@@ -55,4 +55,11 @@ describe('errorMessage', () => {
     expect(errorMessage(other, 422)).toBe('resume_text: Too long')
     expect(errorMessage(null, 500)).toBe('Request failed with status 500.')
   })
+
+  it('explains a gateway error from the dev proxy as an unreachable backend', () => {
+    expect(errorMessage(null, 502)).toMatch(/Could not reach the analysis server/)
+    expect(errorMessage({}, 504)).toMatch(/backend is running/)
+    // A real error body from the server still wins.
+    expect(errorMessage({ detail: 'Busy' }, 503)).toBe('Busy')
+  })
 })

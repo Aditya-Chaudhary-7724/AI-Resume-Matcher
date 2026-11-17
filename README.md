@@ -55,7 +55,7 @@ Everything runs on your machine: no paid AI APIs, no API keys, no database, no t
 | **Design** | Editorial "broadsheet" layout with light (morning) and dark (night) editions; Fraunces, Instrument Sans and JetBrains Mono bundled locally; responsive and keyboard accessible; honours reduced motion |
 | **Export** | CSV and a typeset PDF, built from the same data the report shows |
 | **API** | `POST /api/analyze`, `GET /api/config`, `GET /api/health`, Swagger UI at `/docs` |
-| **Quality** | 218 backend tests (pytest) and 30 frontend tests (Vitest), run on every push by GitHub Actions |
+| **Quality** | 218 backend tests (pytest) and 31 frontend tests (Vitest), run on every push by GitHub Actions |
 
 ## A tour of the report
 
@@ -315,7 +315,7 @@ resume-broadsheet/
 
 ```bash
 cd backend && python -m pytest -q        # 218 tests
-cd frontend && npm test                  # 30 tests
+cd frontend && npm test                  # 31 tests
 cd frontend && npm run build             # production build
 ```
 

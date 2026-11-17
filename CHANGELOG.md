@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 - Uploading a job description could fail with "job_description: Field required" because `start.sh` kept serving the backend code it started with, so an older API that still required `job_description` answered the new frontend.
 - Missing-field errors from the API (HTTP 422) are shown in plain language, for example "Add a job description: paste the text or upload a file."
+- When the backend is not running, the dev proxy's 502/503/504 now shows "Could not reach the analysis server…" instead of "Request failed with status 502."
 
 ## [2.0.0] - 2026-11-17
 

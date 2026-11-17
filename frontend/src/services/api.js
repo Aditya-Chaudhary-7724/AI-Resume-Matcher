@@ -20,8 +20,15 @@ const MISSING_FIELD_MESSAGES = {
   resume_text: 'Add a résumé: upload a file or paste the text.',
 }
 
+const OFFLINE_MESSAGE =
+  'Could not reach the analysis server. Make sure the backend is running (see the README for the start command).'
+
+// The Vite dev proxy answers 502/503/504 itself when the backend is not running.
+const GATEWAY_STATUSES = new Set([502, 503, 504])
+
 export function errorMessage(body, status) {
   const detail = body?.detail
+  if (detail === undefined && GATEWAY_STATUSES.has(status)) return OFFLINE_MESSAGE
   if (typeof detail === 'string') return detail
   // FastAPI validation errors are a list of { type, loc, msg }.
   if (Array.isArray(detail) && detail.length) {
@@ -34,9 +41,6 @@ export function errorMessage(body, status) {
   }
   return `Request failed with status ${status}.`
 }
-
-const OFFLINE_MESSAGE =
-  'Could not reach the analysis server. Make sure the backend is running (see the README for the start command).'
 
 export async function analyzeResume({ file, resumeText, jobDescription, jdFile, signal }) {
   const form = new FormData()
