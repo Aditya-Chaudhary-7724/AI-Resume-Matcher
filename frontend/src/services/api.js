@@ -11,12 +11,26 @@ export class ApiError extends Error {
   }
 }
 
-function errorMessage(body, status) {
+// Plain-language messages for form fields FastAPI reports as missing (e.g. an
+// older backend that still requires job_description).
+const MISSING_FIELD_MESSAGES = {
+  job_description: 'Add a job description: paste the text or upload a file.',
+  jd_file: 'Add a job description: paste the text or upload a file.',
+  resume_file: 'Add a résumé: upload a file or paste the text.',
+  resume_text: 'Add a résumé: upload a file or paste the text.',
+}
+
+export function errorMessage(body, status) {
   const detail = body?.detail
   if (typeof detail === 'string') return detail
-  // FastAPI validation errors are a list of { loc, msg }.
+  // FastAPI validation errors are a list of { type, loc, msg }.
   if (Array.isArray(detail) && detail.length) {
-    return detail.map((d) => `${d.loc?.slice(-1)[0] ?? 'field'}: ${d.msg}`).join('; ')
+    const messages = detail.map((d) => {
+      const field = d.loc?.slice(-1)[0] ?? 'field'
+      if (d.type === 'missing' && MISSING_FIELD_MESSAGES[field]) return MISSING_FIELD_MESSAGES[field]
+      return `${field}: ${d.msg}`
+    })
+    return [...new Set(messages)].join('; ')
   }
   return `Request failed with status ${status}.`
 }
