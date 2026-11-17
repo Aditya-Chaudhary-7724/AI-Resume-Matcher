@@ -55,7 +55,7 @@ Everything runs on your machine: no paid AI APIs, no API keys, no database, no t
 | **Design** | Editorial "broadsheet" layout with light (morning) and dark (night) editions; Fraunces, Instrument Sans and JetBrains Mono bundled locally; responsive and keyboard accessible; honours reduced motion |
 | **Export** | CSV and a typeset PDF, built from the same data the report shows |
 | **API** | `POST /api/analyze`, `GET /api/config`, `GET /api/health`, Swagger UI at `/docs` |
-| **Quality** | 214 backend tests (pytest) and 25 frontend tests (Vitest), run on every push by GitHub Actions |
+| **Quality** | 218 backend tests (pytest) and 30 frontend tests (Vitest), run on every push by GitHub Actions |
 
 ## A tour of the report
 
@@ -108,6 +108,8 @@ npm install
 ```
 
 Then open **http://127.0.0.1:5173**. The API runs on http://127.0.0.1:8000 (Swagger UI at `/docs`).
+
+The backend runs with `--reload`, so backend code changes apply without a restart. If a server from an earlier run is still on port 8000 or 5173, the script stops it first; if another program holds a port, it names it and exits rather than letting the app talk to the wrong server. **Ctrl+C** stops both servers.
 
 <details>
 <summary><b>Run the two servers separately, or on another port</b></summary>
@@ -286,7 +288,7 @@ resume-broadsheet/
 │   │       ├── recommendation_engine.py   # rule-based, never-fabricating advice
 │   │       └── analyzer.py                # pipeline orchestration
 │   ├── scripts/generate_sample_documents.py
-│   ├── tests/                         # 214 pytest tests
+│   ├── tests/                         # 218 pytest tests
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
@@ -312,8 +314,8 @@ resume-broadsheet/
 ## Testing and CI
 
 ```bash
-cd backend && python -m pytest -q        # 214 tests
-cd frontend && npm test                  # 25 tests
+cd backend && python -m pytest -q        # 218 tests
+cd frontend && npm test                  # 30 tests
 cd frontend && npm run build             # production build
 ```
 

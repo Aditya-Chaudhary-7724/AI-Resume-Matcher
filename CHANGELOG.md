@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 - `job_description` is optional on `POST /api/analyze` when `jd_file` is sent. Sending neither, or both, returns HTTP 400 (a missing job description used to return 422).
 - The request-size limit leaves room for two uploads (2 × `MAX_FILE_SIZE_MB` + 1 MB).
+- `start.sh` and `start.ps1` run the backend with `--reload`, and stop a server left over from an earlier run (or report another program) on port 8000 or 5173 before starting.
+
+### Fixed
+- Uploading a job description could fail with "job_description: Field required" because `start.sh` kept serving the backend code it started with, so an older API that still required `job_description` answered the new frontend.
+- Missing-field errors from the API (HTTP 422) are shown in plain language, for example "Add a job description: paste the text or upload a file."
 
 ## [2.0.0] - 2026-11-17
 
