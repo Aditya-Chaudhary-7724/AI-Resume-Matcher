@@ -46,7 +46,7 @@ Everything runs on your machine: no paid AI APIs, no API keys, no database, no t
 
 | | |
 |---|---|
-| **Input** | PDF or DOCX upload (drag and drop) or pasted text; 3 fictional sample résumés and 4 sample job posts; validation of type, size, file signature and minimum length on both client and server |
+| **Input** | Résumé as a PDF or DOCX upload (drag and drop) or pasted text; job description as pasted text or a PDF, DOCX or TXT upload; 3 fictional sample résumés and 4 sample job posts; validation of type, size, file signature and minimum length on both client and server |
 | **Extraction** | PyMuPDF (PDF) and python-docx (DOCX, including tables); clear errors for corrupted, password-protected, empty or scanned files |
 | **Skills** | 118-skill taxonomy in 8 categories with aliases; technical-term boundaries (Java ≠ JavaScript, C ≠ C++); context checks for ambiguous words (Swift, Express, Go, Spark, Excel); name-initial guard; negation ("no experience with Kubernetes"); inferred skills (PostgreSQL → SQL); "X or Y" alternatives; required / mentioned / preferred importance |
 | **Matching** | TF-IDF with Snowball stemming and canonical skill tokens, cosine similarity, skill coverage, weighted overall score, per-term breakdown of the similarity |
@@ -55,7 +55,7 @@ Everything runs on your machine: no paid AI APIs, no API keys, no database, no t
 | **Design** | Editorial "broadsheet" layout with light (morning) and dark (night) editions; Fraunces, Instrument Sans and JetBrains Mono bundled locally; responsive and keyboard accessible; honours reduced motion |
 | **Export** | CSV and a typeset PDF, built from the same data the report shows |
 | **API** | `POST /api/analyze`, `GET /api/config`, `GET /api/health`, Swagger UI at `/docs` |
-| **Quality** | 189 backend tests (pytest) and 20 frontend tests (Vitest), run on every push by GitHub Actions |
+| **Quality** | 214 backend tests (pytest) and 25 frontend tests (Vitest), run on every push by GitHub Actions |
 
 ## A tour of the report
 
@@ -197,17 +197,25 @@ The full rationale, every design decision and the threats to validity are in [`d
 
 | Field | Required | Description |
 |---|---|---|
-| `job_description` | yes | Job description text (≥ 10 words / 50 characters) |
 | `resume_file` | one of | PDF or DOCX, ≤ 5 MB |
 | `resume_text` | one of | Pasted résumé text (≥ 10 words / 50 characters) |
+| `job_description` | one of | Job description text (≥ 10 words / 50 characters) |
+| `jd_file` | one of | Job description as PDF, DOCX or TXT, ≤ 5 MB; its text is validated like `job_description` |
+
+Send exactly one résumé field and exactly one job-description field. The response's `job_description_source` is `{"type": "text"}` or `{"type": "file", "filename": …, "size_bytes": …}`, mirroring `input_source`. Errors about `jd_file` start with `Job description file:`.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/analyze \
   -F "resume_file=@sample_data/resumes/sample_resume_python_developer.pdf" \
   -F "job_description=<sample_data/job_descriptions/python_backend_developer.txt"
+
+# or upload the job description as a file
+curl -X POST http://127.0.0.1:8000/api/analyze \
+  -F "resume_file=@sample_data/resumes/sample_resume_python_developer.pdf" \
+  -F "jd_file=@sample_data/job_descriptions/python_backend_developer.txt"
 ```
 
-**Status codes:** `200` success · `400` no résumé, or both file and text · `413` file or request too large · `415` unsupported file type · `422` corrupted, password-protected, scanned or empty document, or text too short.
+**Status codes:** `200` success · `400` no résumé or job description, or both a file and text for either · `413` file or request too large · `415` unsupported file type · `422` corrupted, password-protected, scanned or empty document, or text too short.
 
 <details>
 <summary><b>Example response</b> (abridged, real values for the sample above)</summary>
@@ -278,7 +286,7 @@ resume-broadsheet/
 │   │       ├── recommendation_engine.py   # rule-based, never-fabricating advice
 │   │       └── analyzer.py                # pipeline orchestration
 │   ├── scripts/generate_sample_documents.py
-│   ├── tests/                         # 189 pytest tests
+│   ├── tests/                         # 214 pytest tests
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
@@ -304,14 +312,14 @@ resume-broadsheet/
 ## Testing and CI
 
 ```bash
-cd backend && python -m pytest -q        # 189 tests
-cd frontend && npm test                  # 20 tests
+cd backend && python -m pytest -q        # 214 tests
+cd frontend && npm test                  # 25 tests
 cd frontend && npm run build             # production build
 ```
 
 All tests are deterministic and offline; PDF and DOCX fixtures are generated at test time. They cover:
 
-- **Parsing:** PDF and DOCX (including tables), and unsupported, empty, oversized, renamed, corrupted, truncated, legacy `.doc` and scanned files. Temporary files are cleaned up on success and failure.
+- **Parsing:** PDF and DOCX (including tables), TXT job descriptions (UTF-8 and legacy encodings), and unsupported, empty, oversized, renamed, corrupted, truncated, legacy `.doc` and scanned files. Temporary files are cleaned up on success and failure.
 - **Skills:** aliases and phrases; false positives (C vs C++, Java vs JavaScript, *go*, *excel*, R&D, name initials, "Swift delivery"); negation; importance; alternatives.
 - **Scoring:** coverage including a zero denominator; TF-IDF edge cases; stemming; similarity contributions summing to 1; score bounds.
 - **Analysis quality:** related vs unrelated résumés; internal consistency; evidence labels; the keyword-list cap and copy filter; highlight spans that point at real mentions; recommendations that never fabricate and agree in number.
@@ -327,7 +335,7 @@ All settings are optional. See [`backend/.env.example`](backend/.env.example).
 | Variable | Default | Purpose |
 |---|---|---|
 | `TFIDF_WEIGHT` / `SKILL_WEIGHT` | `0.60` / `0.40` | Score weights, normalised to sum to 1 |
-| `MAX_FILE_SIZE_MB` | `5` | Upload limit (requests above it plus 1 MB get HTTP 413) |
+| `MAX_FILE_SIZE_MB` | `5` | Per-file upload limit (requests above two files plus 1 MB get HTTP 413) |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed browser origins |
 | `BACKEND_URL` (frontend) | `http://127.0.0.1:8000` | Vite proxy target |
 | `VITE_API_URL` (frontend) | empty | Call a backend on another origin directly |

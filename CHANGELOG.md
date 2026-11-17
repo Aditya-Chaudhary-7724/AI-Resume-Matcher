@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Upload the job description as a PDF, DOCX or TXT file: a *Paste the text / Upload a file* toggle in Exhibit B and an optional `jd_file` field on `POST /api/analyze`. Uploaded text gets the same validation and analysis as pasted text, and responses include `job_description_source`.
+
+### Changed
+- `job_description` is optional on `POST /api/analyze` when `jd_file` is sent. Sending neither, or both, returns HTTP 400 (a missing job description used to return 422).
+- The request-size limit leaves room for two uploads (2 × `MAX_FILE_SIZE_MB` + 1 MB).
+
 ## [2.0.0] - 2026-11-17
 
 The project is renamed **Resume Broadsheet** and redesigned as an editorial "broadsheet".
